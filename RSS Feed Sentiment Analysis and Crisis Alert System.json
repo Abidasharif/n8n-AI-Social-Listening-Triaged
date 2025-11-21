@@ -1,0 +1,267 @@
+{
+  "name": "RSS Feed Sentiment Analysis and Crisis Alert System",
+  "nodes": [
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "id-1",
+              "name": "alertMessage",
+              "value": "=for (const item of $input.all()) {\n  // 1. Safely access the data fields parsed in Step 4\n  const sentiment = item.json.Sentiment;\n  const category = item.json.Category;\n  const title = item.json.title;\n  const link = item.json.link;\n  \n  // The description might be long, so we take the first 150 characters for a summary.\n  const description = item.json.description || \"\";\n  const summary = description.substring(0, 150) + (description.length > 150 ? '...' : '');\n\n  // 2. Construct the Markdown alert message using template literals\n  const message = \n    `🚨 **NEW ALERT** - ${sentiment} / ${category}** 🚨` + \n    `\\n**Title:** ${title}` + \n    `\\n**Link:** ${link}` + \n    `\\n**Summary:** ${summary}`;\n\n  // 3. Create the new field in the item's JSON object\n  item.json.alertMessage = message;\n}\n\nreturn $input.all();",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "b89455b8-20f0-46b9-8d67-6c1a0e9ba72c",
+      "name": "Format Alert Message",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        512,
+        32
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "id-1",
+              "leftValue": "={{ $json.Sentiment }}",
+              "rightValue": "Negative",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "id-2",
+              "leftValue": "={{ $json.Category }}",
+              "rightValue": "Crisis",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "92613a42-0ec0-4eca-8b69-2acde3cc0694",
+      "name": "Filter Critical Items",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        752,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "all-seo-expert"
+        },
+        "text": "={{ $json.alertMessage }}",
+        "otherOptions": {}
+      },
+      "id": "3960f1bc-f70a-4c77-bd7e-2148fd6b700a",
+      "name": "Send Slack Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        1056,
+        160
+      ],
+      "webhookId": "7d508544-6ec9-4f3c-9622-b67903e6c27d",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "Uxh2W76VuNT8pQT8",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "spreadsheet",
+        "options": {}
+      },
+      "id": "2c38ad0d-f12a-4404-894e-834a27953768",
+      "name": "Log to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        784,
+        304
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "ONLFAK204zpcil64",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const chunkSize = 2000;\nconst outputItems = [];\n\n// Safely iterate through all input items\nfor (const item of $input.all()) {\n    // 1. Safety check for the existence of item.json\n    if (!item || !item.json) {\n        continue; // Skip this item if the expected structure is missing\n    }\n\n    const description = item.json.description;\n    const sourceTitle = item.json.title;\n    const sourceLink = item.json.link;\n\n    // 2. Safety check for the description field: must exist and be a non-empty string\n    if (typeof description === 'string' && description.length > 0) {\n        \n        // Check if splitting is necessary\n        if (description.length > chunkSize) {\n            // If the text is too long, split it into chunks\n            for (let i = 0; i < description.length; i += chunkSize) {\n                const chunk = description.substring(i, i + chunkSize);\n                // Create a new item for each chunk\n                outputItems.push({\n                    json: {\n                        title: sourceTitle,\n                        link: sourceLink,\n                        description: chunk, // This is the new, chunked text\n                        is_chunked: true \n                    }\n                });\n            }\n        } else {\n            // If the text is short enough, pass the original item\n            outputItems.push(item);\n        }\n    } else {\n        // Handle items with missing or invalid 'description' by passing them through, or skipping them.\n        // For debugging, we pass the original item but with a note.\n        outputItems.push({ \n            json: { \n                title: sourceTitle,\n                link: sourceLink,\n                error: \"Description field was missing or invalid.\"\n            }\n        });\n    }\n}\n\nreturn outputItems;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        16
+      ],
+      "id": "d98a1d56-b6bc-401d-8bee-d1722b38c5a0",
+      "name": "Code in JavaScript",
+      "alwaysOutputData": true,
+      "notesInFlow": false
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-2.5-pro",
+          "mode": "list",
+          "cachedResultName": "models/gemini-2.5-pro"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "\"You are a professional JSON outputting API. Your sole function is to analyze the user's text and return a valid, clean JSON object. Do not include any greeting, explanation, or markdown wrappers like ```json.\""
+            }
+          ]
+        },
+        "jsonOutput": true,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1,
+      "position": [
+        48,
+        16
+      ],
+      "id": "11b826b1-8912-423e-bb39-aa6bffbbb5b2",
+      "name": "Message a model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "m23p0txxRMEzpCkO",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "feedUrl": "https://www.google.com.pk/alerts/feeds/10729531451811801852/12297495249417266607"
+      },
+      "type": "n8n-nodes-base.rssFeedReadTrigger",
+      "typeVersion": 1,
+      "position": [
+        -592,
+        32
+      ],
+      "id": "c4a7789c-3861-4781-a266-19357ebb0e48",
+      "name": "RSS Feed Trigger"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Format Alert Message": {
+      "main": [
+        [
+          {
+            "node": "Filter Critical Items",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log to Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Critical Items": {
+      "main": [
+        [
+          {
+            "node": "Send Slack Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model": {
+      "main": [
+        [
+          {
+            "node": "Format Alert Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Slack Alert": {
+      "main": [
+        []
+      ]
+    },
+    "RSS Feed Trigger": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "c18e0188-648f-4377-9e7b-4151dadf44bf",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "5f785622d22fb8e6b74c8bc2602ae7f8417901a6b5fa530f4875e682d90bf70a"
+  },
+  "id": "Hzbb7qrH1zrVV3NZ",
+  "tags": []
+}
